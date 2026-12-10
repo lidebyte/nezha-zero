@@ -534,8 +534,10 @@
             </div>
         </div>
         {{if .PasskeyEnabled}}
-        <div class="ui horizontal divider">{{tr "PasskeyOr"}}</div>
-        <button type="button" class="ui fluid button nezha-passkey-btn" id="twoFactorPasswordPasskeyBtn"><i class="key icon"></i>{{tr "PasskeyVerify"}}</button>
+        <div id="twoFactorPasswordPasskeySection">
+            <div class="ui horizontal divider">{{tr "PasskeyOr"}}</div>
+            <button type="button" class="ui fluid button nezha-passkey-btn" id="twoFactorPasswordPasskeyBtn"><i class="key icon"></i>{{tr "PasskeyVerify"}}</button>
+        </div>
         {{end}}
     </div>
     <div class="actions">
@@ -794,6 +796,8 @@
                 $('#twoFactorPasswordHeader').text('{{tr "TwoFactorLoginTitle"}}');
                 $('#twoFactorPasswordPrompt').text('{{tr "TwoFactorSensitiveChangePrompt"}}');
             }
+            // 修改管理员密码只能使用动态验证码，隐藏通行密钥验证入口
+            $('#twoFactorPasswordPasskeySection').toggle(!passwordWillChange);
             $('#twoFactorPasswordCode').val('');
             twoFactorPasswordModal.modal('show');
             return false;
@@ -1090,7 +1094,7 @@
         this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6);
     });
 
-    // 修改管理员密码 / 安全敏感设置：用通行密钥代替动态验证码
+    // 修改安全敏感设置（非修改密码）：用通行密钥代替动态验证码
     $('#twoFactorPasswordPasskeyBtn').on('click', function () {
         withLoading($(this), function () {
             return nzPasskey.verify().then(function (assertion) {

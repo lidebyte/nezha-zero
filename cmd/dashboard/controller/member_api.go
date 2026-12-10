@@ -1782,7 +1782,14 @@ func (ma *memberAPI) updateSetting(c *gin.Context) {
 			})
 			return
 		}
-		if message := verifySessionSecondFactor(c, sf.TwoFactorCode, sf.PasskeyAssertion); message != "" {
+		// 修改管理员密码只能使用动态验证码，不能用通行密钥代替；仅修改其他安全敏感设置时允许通行密钥。
+		var message string
+		if passwordChanged {
+			message = verifySessionTwoFactor(c, sf.TwoFactorCode)
+		} else {
+			message = verifySessionSecondFactor(c, sf.TwoFactorCode, sf.PasskeyAssertion)
+		}
+		if message != "" {
 			auditReason := "Admin password change failed"
 			if !passwordChanged {
 				auditReason = "Admin security setting change failed"

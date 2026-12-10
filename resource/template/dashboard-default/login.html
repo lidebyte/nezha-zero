@@ -109,10 +109,6 @@
           >
         </div>
       </div>
-      {{if .PasskeyEnabled}}
-      <div class="ui horizontal divider">{{tr "PasskeyOr"}}</div>
-      <button type="button" id="twoFactorPasskeyBtn" class="ui fluid button nezha-passkey-btn"><i class="key icon"></i>{{tr "PasskeyVerify"}}</button>
-      {{end}}
     </form>
     {{end}}
     {{if .SecondFactorError}}
@@ -163,43 +159,6 @@
         const csrfMatch = document.cookie.match(/(^| )nz-csrf=([^;]+)/);
         if (csrfInput && csrfMatch) {
           csrfInput.value = decodeURIComponent(csrfMatch[2]);
-        }
-      });
-    }
-
-    // 通行密钥二次验证：challenge 与本次登录的 ticket 绑定，断言随表单提交到 /auth/passkey
-    const passkeyBtn = document.getElementById('twoFactorPasskeyBtn');
-    if (form && passkeyBtn) {
-      passkeyBtn.addEventListener('click', async function() {
-        if (passkeyBtn.classList.contains('loading')) return;
-        passkeyBtn.classList.add('loading');
-        try {
-          const ticket = form.querySelector('input[name=ticket]').value;
-          const options = nzPasskey.unwrap(await nzPasskey.postJSON('/passkeyinfo', { ticket: ticket }));
-          const assertion = await nzPasskey.get(options);
-          const passkeyForm = document.createElement('form');
-          passkeyForm.method = 'post';
-          passkeyForm.action = '/auth/passkey';
-          passkeyForm.hidden = true;
-          const csrfMatch = document.cookie.match(/(^| )nz-csrf=([^;]+)/);
-          [['ticket', ticket], ['passkey', assertion], ['_csrf', csrfMatch ? decodeURIComponent(csrfMatch[2]) : '']].forEach(function(pair) {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = pair[0];
-            input.value = pair[1];
-            passkeyForm.appendChild(input);
-          });
-          document.body.appendChild(passkeyForm);
-          passkeyForm.submit();
-        } catch (err) {
-          passkeyBtn.classList.remove('loading');
-          $.suiAlert({
-            title: '登陆失败',
-            description: nzPasskey.errorMessage(err),
-            type: 'error',
-            time: '3',
-            position: 'top-center',
-          });
         }
       });
     }

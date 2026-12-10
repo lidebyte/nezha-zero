@@ -290,8 +290,7 @@ func listPasskeyViews(c *gin.Context) []passkeyView {
 	return views
 }
 
-// passkeyLoginOptions 签发通行密钥验证选项。请求体为空时用于免密码登录；
-// 携带 ticket 时用于密码 / OAuth 登录后的二次验证，challenge 与该 ticket 绑定。
+// passkeyLoginOptions 签发免密码登录使用的通行密钥验证选项。
 func (oa *oauth2controller) passkeyLoginOptions(c *gin.Context) {
 	if !allowAuthRateLimitedCheck(c) {
 		c.JSON(http.StatusOK, model.Response{Code: http.StatusTooManyRequests, Message: "请求过于频繁，请稍后再试"})
@@ -301,7 +300,7 @@ func (oa *oauth2controller) passkeyLoginOptions(c *gin.Context) {
 		c.JSON(http.StatusOK, model.Response{Code: http.StatusForbidden, Message: "未添加通行密钥"})
 		return
 	}
-	// 请求体只有可选的 ticket，未登录即可调用，单独限制大小
+	// 未登录即可调用，单独限制请求体大小
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, passkeyOptionsMaxBodyBytes)
 	var req struct {
 		Ticket string `json:"ticket"`
@@ -319,24 +318,15 @@ func (oa *oauth2controller) passkeyLoginOptions(c *gin.Context) {
 		}
 	}
 
-	purpose, binding := passkeyPurposeLogin, ""
-	if ticket := strings.TrimSpace(req.Ticket); ticket == "" {
-		if !singleton.Conf.PasswordLoginActive() {
-			c.JSON(http.StatusOK, model.Response{Code: http.StatusForbidden, Message: "未开启密码登录，通行密钥仅可用于二次验证"})
-			return
-		}
-	} else {
-		if !singleton.Conf.TwoFactorActive() {
-			c.JSON(http.StatusOK, model.Response{Code: http.StatusForbidden, Message: "双重验证未启用"})
-			return
-		}
-		if _, ok := singleton.Cache.Get(twoFactorCachePrefix + ticket); !ok {
-			c.JSON(http.StatusOK, model.Response{Code: http.StatusBadRequest, Message: "登录会话已过期，请重新登录"})
-			return
-		}
-		purpose, binding = passkeyPurposeLoginSecondFactor, passkeyTicketBinding(ticket)
+	if strings.TrimSpace(req.Ticket) != "" {
+		c.JSON(http.StatusOK, model.Response{Code: http.StatusBadRequest, Message: "请使用动态验证码完成登录二次验证"})
+		return
 	}
-	assertion, err := beginPasskeyAssertion(c, purpose, binding)
+	if !singleton.Conf.PasswordLoginActive() {
+		c.JSON(http.StatusOK, model.Response{Code: http.StatusForbidden, Message: "未开启密码登录，无法使用通行密钥登录"})
+		return
+	}
+	assertion, err := beginPasskeyAssertion(c, passkeyPurposeLogin, "")
 	if err != nil {
 		c.JSON(http.StatusOK, model.Response{Code: http.StatusBadRequest, Message: err.Error()})
 		return
@@ -344,24 +334,15 @@ func (oa *oauth2controller) passkeyLoginOptions(c *gin.Context) {
 	c.JSON(http.StatusOK, model.Response{Code: http.StatusOK, Result: assertion})
 }
 
-// passkeyLogin 通行密钥登录。与 /passkeyinfo 对应：
-//   - JSON 请求体（通行密钥断言）：免密码登录，返回 JSON；
-//   - 表单（ticket + passkey）：密码 / OAuth 登录后用通行密钥代替动态验证码完成二次验证，返回页面。
+// passkeyLogin 校验免密码登录的通行密钥断言，成功后直接发放会话。
+// 仅在开启密码登录时可用，此时添加通行密钥必须验证管理员密码。
 func (oa *oauth2controller) passkeyLogin(c *gin.Context) {
-	if c.ContentType() == binding.MIMEPOSTForm {
-		oa.passkeySecondFactor(c)
-		return
-	}
-	oa.passkeyPasswordlessLogin(c)
-}
-
-// passkeyPasswordlessLogin 通行密钥免密码登录。通行密钥注册时要求用户验证（指纹 / 面容 / PIN），
-// 单独即构成多因素，验证通过即视为已通过双重验证，直接发放会话，不再要求 TOTP。
-// 仅在开启密码登录时可用：此时添加通行密钥必须验证管理员密码；未开启密码登录（仅 OAuth）时
-// 添加不验证密码，通行密钥只能代替 TOTP 完成二次验证，避免被盗会话植入可直接登录的后门。
-func (oa *oauth2controller) passkeyPasswordlessLogin(c *gin.Context) {
 	if !allowAuthRateLimitedCheck(c) {
 		c.JSON(http.StatusOK, model.Response{Code: http.StatusTooManyRequests, Message: "请求过于频繁，请稍后再试"})
+		return
+	}
+	if c.ContentType() == binding.MIMEPOSTForm {
+		c.JSON(http.StatusOK, model.Response{Code: http.StatusBadRequest, Message: "请使用动态验证码完成登录二次验证"})
 		return
 	}
 	if !singleton.PasskeyEnabled() {
@@ -378,7 +359,7 @@ func (oa *oauth2controller) passkeyPasswordlessLogin(c *gin.Context) {
 		return
 	}
 	if !singleton.Conf.PasswordLoginActive() {
-		c.JSON(http.StatusOK, model.Response{Code: http.StatusForbidden, Message: "未开启密码登录，通行密钥仅可用于二次验证"})
+		c.JSON(http.StatusOK, model.Response{Code: http.StatusForbidden, Message: "未开启密码登录，无法使用通行密钥登录"})
 		return
 	}
 	row, err := finishPasskeyAssertion(c, string(payload), passkeyPurposeLogin, "")
@@ -432,86 +413,4 @@ func (oa *oauth2controller) passkeyPasswordlessLogin(c *gin.Context) {
 
 	c.JSON(http.StatusOK, model.Response{Code: http.StatusOK})
 	audit.Record(c, audit.TypeAuth, "Passkey login succeeded", fmt.Sprintf("user: %s, passkey: %q, owner: %s", user.Login, row.Name, row.UserLogin))
-}
-
-// passkeySecondFactor 登录二次验证：用通行密钥代替动态验证码。流程与 twoFactorVerify 一致，
-// 共用同一 ticket 的试错次数；通过后按 ticket 记录的登录方式发放会话。
-func (oa *oauth2controller) passkeySecondFactor(c *gin.Context) {
-	if !singleton.Conf.TwoFactorActive() {
-		mygin.ShowErrorPage(c, mygin.ErrInfo{
-			Code:  http.StatusForbidden,
-			Title: "登录失败",
-			Msg:   "不支持的登陆方式",
-		}, true)
-		return
-	}
-	if !allowAuthRateLimitedCheck(c) {
-		oa.renderTwoFactor(c, http.StatusTooManyRequests, strings.TrimSpace(c.PostForm("ticket")), "请求过于频繁，请稍后再试")
-		return
-	}
-
-	ticket := strings.TrimSpace(c.PostForm("ticket"))
-	passkeyPayload := strings.TrimSpace(c.PostForm("passkey"))
-	if ticket == "" || passkeyPayload == "" {
-		oa.renderTwoFactor(c, http.StatusBadRequest, "", "登录会话无效，请重新登录")
-		return
-	}
-	// 未添加通行密钥：直接返回并保留 ticket，可改用动态验证码，不计入试错
-	if !singleton.PasskeyEnabled() {
-		oa.renderTwoFactor(c, http.StatusBadRequest, ticket, "未添加通行密钥")
-		return
-	}
-
-	// 通行密钥的 challenge 绑定本 ticket 且一次性消费；在加锁前完成校验，避免持全局锁访问数据库
-	_, passkeyErr := finishPasskeyAssertion(c, passkeyPayload, passkeyPurposeLoginSecondFactor, passkeyTicketBinding(ticket))
-
-	cacheKey := twoFactorCachePrefix + ticket
-	twoFactorMu.Lock()
-	value, ok := singleton.Cache.Get(cacheKey)
-	t, isTicket := value.(*twoFactorTicket)
-	if !ok || !isTicket {
-		twoFactorMu.Unlock()
-		audit.Record(c, audit.TypeAuth, "Two-factor login failed", "invalid or expired ticket")
-		oa.renderTwoFactor(c, http.StatusBadRequest, "", "登录会话已过期，请重新登录")
-		return
-	}
-
-	// 失败与动态验证码共用同一 ticket 的试错次数
-	if passkeyErr != nil {
-		t.Attempts++
-		if t.Attempts >= twoFactorMaxAttempts {
-			singleton.Cache.Delete(cacheKey)
-			twoFactorMu.Unlock()
-			audit.Record(c, audit.TypeAuth, "Two-factor login failed", "too many failed attempts, ticket revoked, user: "+t.User.Login)
-			oa.renderTwoFactor(c, http.StatusBadRequest, "", "连续错误次数过多，请重新登录")
-			return
-		}
-		singleton.Cache.Set(cacheKey, t, twoFactorTTL)
-		twoFactorMu.Unlock()
-		audit.Record(c, audit.TypeAuth, "Two-factor login failed", "passkey verification failed, user: "+t.User.Login)
-		oa.renderTwoFactor(c, http.StatusBadRequest, ticket, passkeyErr.Error())
-		return
-	}
-
-	// 校验通过：立即作废 ticket（一次性消费），发放会话。
-	singleton.Cache.Delete(cacheKey)
-	verifiedTicket := *t
-	twoFactorMu.Unlock()
-	audit.Record(c, audit.TypeAuth, "Two-factor login passed", "user: "+verifiedTicket.User.Login+", method: passkey")
-	switch verifiedTicket.Method {
-	case twoFactorLoginMethodPassword:
-		if !singleton.Conf.PasswordLoginActive() {
-			oa.renderTwoFactor(c, http.StatusForbidden, "", "密码登录已被禁用，请重新登录")
-			return
-		}
-		oa.issuePasswordSession(c, &verifiedTicket.User)
-	case twoFactorLoginMethodOAuth:
-		if singleton.Conf.Oauth2.DisableOauthLogin {
-			oa.renderTwoFactor(c, http.StatusForbidden, "", "OAuth 登录已被禁用，请重新登录")
-			return
-		}
-		oa.issueOAuthSession(c, &verifiedTicket.User)
-	default:
-		oa.renderTwoFactor(c, http.StatusBadRequest, "", "登录会话无效，请重新登录")
-	}
 }

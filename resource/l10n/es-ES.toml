@@ -1423,7 +1423,7 @@ other = "Introduzca la contraseña de administrador actual"
 other = "Aún no hay llaves de acceso"
 
 [PasskeyHint]
-other = "Con la autenticación en dos pasos activada, una llave de acceso puede sustituir el código de autenticación; con el inicio de sesión por contraseña activado, también permite iniciar sesión sin contraseña. Cada llave queda vinculada al dominio en que se añadió y requiere HTTPS."
+other = "Con la autenticación en dos pasos activada, una llave de acceso puede sustituir el código de autenticación en algunos casos; con el inicio de sesión por contraseña activado, también permite iniciar sesión sin contraseña. Cada llave queda vinculada al dominio en que se añadió y requiere HTTPS."
 
 [PasskeyOtherDomain]
 other = "otro dominio"

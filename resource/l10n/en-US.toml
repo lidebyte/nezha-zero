@@ -1432,7 +1432,7 @@ other = "Enter the current administrator password"
 other = "No passkeys yet"
 
 [PasskeyHint]
-other = "When two-factor authentication is on, a passkey can replace the authenticator code; when password sign-in is enabled, it can also be used to sign in without a password. A passkey is bound to the domain it was added on and requires HTTPS."
+other = "When two-factor authentication is on, a passkey can replace the authenticator code in some cases; when password sign-in is enabled, it can also be used to sign in without a password. A passkey is bound to the domain it was added on and requires HTTPS."
 
 [PasskeyOtherDomain]
 other = "other domain"
